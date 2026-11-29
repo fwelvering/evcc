@@ -69,6 +69,7 @@
 
 					<!-- a new explanation remounts the card, which starts a new vote -->
 					<PlanExplanation
+						v-if="evopt.hosted"
 						:key="explained?.created"
 						class="mb-4"
 						:sponsor="isSponsor"
@@ -322,6 +323,7 @@ export default defineComponent({
 				type: d.type,
 				title: d.title || d.name,
 				capacity: d.capacity,
+				planGoals: d.planGoals,
 				color: this.batteryColors[i] || "",
 			}));
 			return [
