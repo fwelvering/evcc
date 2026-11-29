@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -362,4 +363,32 @@ func TestPruneMirrorStats(t *testing.T) {
 	defer mirrorsMu.Unlock()
 	assert.Contains(t, mirrorStatsData, mirrorStatsKey(id, kept.Key()))
 	assert.NotContains(t, mirrorStatsData, mirrorStatsKey(id, removed.Key()))
+}
+
+func TestMirrorBacksOffOnInstantDrop(t *testing.T) {
+	const id = "mirror-instant-drop-test"
+
+	var conns atomic.Int32
+
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"ocpp1.6"}})
+		if err != nil {
+			return
+		}
+		conns.Add(1)
+		c.CloseNow()
+	}))
+	srv.Start()
+
+	cleanup := forwarderTestSetup(t, id)
+	defer cleanup()
+
+	setMirrorRules(t, id, MirrorRule{UpstreamURL: "ws" + strings.TrimPrefix(srv.URL, "http")})
+	defer stopMirrorsAndWait(id)
+
+	// a backoff that resets on every connect would re-dial about every 10ms
+	time.Sleep(time.Second)
+
+	assert.GreaterOrEqual(t, conns.Load(), int32(2))
+	assert.Less(t, conns.Load(), int32(30))
 }
