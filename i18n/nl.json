@@ -885,37 +885,38 @@
       "urlHelp": "Kopieer deze URL naar de configuratie van uw lader. Raadpleeg de handleiding van de fabrikant voor meer informatie. De lader voegt naar verwachting automatisch zijn unieke identificatiecode (station-ID) toe aan de URL. In zeldzame gevallen moet u de identificatiecode mogelijk handmatig ingeven. Voorbeeld: `{url}`"
     },
     "ocppforwarder": {
-      "description": "Stuur de berichten van de OCPP lader naar een exterene server (facturatie systeem, DSO, ERE inboeker, etc.) naast evcc.",
+      "description": "Koppel externe diensten aan deze lader naast evcc, bijvoorbeeld een afrekenplatform of een rapportagedienst.",
       "editTitle": "OCPP Doorsturen",
       "labelCaCert": "Server certificaat (CA)",
       "labelCheckInsecure": "Sta zelf ondertekende (self-signed) certificaten toe",
       "labelInsecure": "Certificaat validatie",
-      "mirrors": {
-        "add": "Alleen-lezen upstream toevoegen",
-        "description": "Ontvangen een kopie van elk bericht van deze lader, bijvoorbeeld voor rapportage of monitoring. Ze antwoorden de lader nooit en kunnen geen commando's versturen. De hoofd-upstream hierboven is degene die kan autoriseren en afrekenen.",
-        "remove": "Verwijderen",
-        "stats": {
-          "disconnects": "Onderbrekingen",
-          "energy": "Energie (kWh)",
-          "hour": "Uur",
-          "last24h": "Laatste 24 uur: {messages} berichten, {energy} kWh gerapporteerd.",
-          "lastSent": "Laatste bericht verstuurd",
-          "messages": "Berichten",
-          "meterValues": "Meetwaarden",
-          "never": "Nog niets verstuurd",
-          "table": "Per uur"
+      "mode": {
+        "authorize": "Autoriseren en afrekenen",
+        "control": "Volledige controle",
+        "help": {
+          "authorize": "Keurt ook laadsessies goed en rekent ze af. Kan geen commando's naar de lader sturen.",
+          "control": "Stuurt ook commando's via evcc naar de lader.",
+          "report": "Ontvangt alle laaddata. evcc antwoordt de lader zelf en negeert commando's van deze dienst."
         },
-        "title": "Alleen-lezen upstreams"
+        "label": "Toegang",
+        "report": "Alleen rapportage"
       },
       "password": "Wachtwoord",
       "passwordHelp": "Voor HTTP Basic Auth in de upstream server.",
-      "readOnly": {
-        "check": "Blokkeer commando's van de upstream server",
-        "help": {
-          "false": "Upstream kan commando's versturen naar de lader via evcc.",
-          "true": "Upstream ontvangt alle berichten van de lader, maar kan geen commando's versturen. Alleen evcc heeft de controle."
-        },
-        "label": "Upstream commando's"
+      "services": {
+        "add": "Dienst toevoegen",
+        "remove": "Dienst verwijderen"
+      },
+      "stats": {
+        "disconnects": "Onderbrekingen",
+        "energy": "Energie (kWh)",
+        "hour": "Uur",
+        "last24h": "Laatste 24 uur: {messages} berichten, {energy} kWh gerapporteerd.",
+        "lastSent": "Laatste bericht verstuurd",
+        "messages": "Berichten",
+        "meterValues": "Meetwaarden",
+        "never": "Nog niets verstuurd",
+        "table": "Per uur"
       },
       "status": "Status",
       "upstreamStationId": "Laadstation ID",
@@ -1262,7 +1263,8 @@
     "consumers": {
       "chart": {
         "bars": "Staaf",
-        "pattern": "Patroon"
+        "pattern": "Patroon",
+        "treemap": "boomstructuur"
       },
       "cost": "Kosten",
       "others": "Overige",
@@ -1270,11 +1272,7 @@
         "battery": "batterij",
         "grid": "net"
       },
-      "title": "Verbruikers",
-      "view": {
-        "river": "Rivier",
-        "treemap": "boomstructuur"
-      }
+      "title": "Verbruikers"
     },
     "direction": {
       "battery": {

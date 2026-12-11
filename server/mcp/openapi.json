@@ -960,41 +960,6 @@
         }
       }
     },
-    "/loadpoints/{id}/plan/repeating/preview/{soc}/{weekdays}/{hourMinuteTime}/{timezone}": {
-      "get": {
-        "operationId": "previewLoadpointRepeatingPlan",
-        "summary": "Repeating plan preview",
-        "description": "Simulate repeating charging plan and return the result. Does not alter the actual charging plan.",
-        "externalDocs": {
-          "url": "https://docs.evcc.io/en/features/plans"
-        },
-        "tags": [
-          "loadpoints"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/id"
-          },
-          {
-            "$ref": "#/components/parameters/soc"
-          },
-          {
-            "$ref": "#/components/parameters/weekdays"
-          },
-          {
-            "$ref": "#/components/parameters/hourMinuteTime"
-          },
-          {
-            "$ref": "#/components/parameters/timezone"
-          }
-        ],
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/PlanRatesResult"
-          }
-        }
-      }
-    },
     "/loadpoints/{id}/plan/static/preview/soc/{soc}/{timestamp}": {
       "get": {
         "operationId": "previewLoadpointSocPlan",
@@ -1744,7 +1709,7 @@
           {
             "name": "month",
             "in": "query",
-            "description": "Month filter",
+            "description": "Month filter, in the time zone of the instance",
             "schema": {
               "type": "integer",
               "example": 2,
@@ -1755,7 +1720,7 @@
           {
             "name": "year",
             "in": "query",
-            "description": "Year filter",
+            "description": "Year filter, in the time zone of the instance",
             "schema": {
               "type": "integer",
               "example": 2025
@@ -1779,6 +1744,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid year or month"
           }
         }
       }
@@ -1839,6 +1807,36 @@
           },
           "400": {
             "description": "Invalid country code"
+          }
+        }
+      }
+    },
+    "/config/timezone": {
+      "put": {
+        "operationId": "setTimezone",
+        "summary": "Set time zone",
+        "description": "Set the time zone of the instance. Applies after a restart. Empty string follows the system time zone.",
+        "tags": [
+          "general"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string",
+                "description": "IANA time zone name",
+                "example": "Europe/Berlin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/BlankResponse"
+          },
+          "400": {
+            "description": "Invalid time zone"
           }
         }
       }
@@ -3058,6 +3056,21 @@
           },
           {
             "$ref": "#/components/parameters/historyTo"
+          },
+          {
+            "name": "aggregate",
+            "in": "query",
+            "required": true,
+            "description": "Bucket size of the flows per bucket",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "15m",
+                "hour",
+                "day",
+                "month"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3072,6 +3085,25 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/Flow"
+                      }
+                    },
+                    "buckets": {
+                      "type": "array",
+                      "description": "Flows per bucket. Buckets without a flow are left out",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "flows": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Flow"
+                            }
+                          }
+                        }
                       }
                     },
                     "entities": {
@@ -3416,6 +3448,10 @@
           "pricedEnergy": {
             "type": "number",
             "description": "kWh where a price exists"
+          },
+          "pvEnergy": {
+            "type": "number",
+            "description": "kWh produced by the solar system, directly or stored in the battery, for home and loadpoint"
           }
         }
       },
@@ -3423,21 +3459,6 @@
         "description": "Duration in seconds.",
         "type": "integer",
         "example": 60
-      },
-      "HourMinuteTime": {
-        "description": "Time in `HH:MM` format",
-        "type": "string",
-        "pattern": "[0-1][0-9]:[0-5][0-9]",
-        "format": "HH:MM",
-        "example": "12:30"
-      },
-      "IANATimeZone": {
-        "description": "Timezone in IANA format",
-        "externalDocs": {
-          "url": "https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List"
-        },
-        "type": "string",
-        "example": "Europe/Berlin"
       },
       "Id": {
         "description": "Loadpoint index starting at 1.",
@@ -3576,22 +3597,6 @@
         },
         "type": "string",
         "example": "blauer e-Golf"
-      },
-      "Weekdays": {
-        "description": "The Weekdays",
-        "type": "array",
-        "uniqueItems": true,
-        "example": [
-          1,
-          3,
-          4
-        ],
-        "items": {
-          "description": "0: Sunday, 1: Monday, 2: Tuesday, 3: Wednesday, 4: Thursday, 5: Friday, 6: Saturday",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 6
-        }
       },
       "BatteryMode": {
         "description": "Battery operation mode.",
@@ -4645,6 +4650,10 @@
         "description": "Measurement data of a single home battery meter.",
         "type": "object",
         "properties": {
+          "id": {
+            "description": "Config id of the meter. Unset for meters defined in evcc.yaml.",
+            "type": "number"
+          },
           "name": {
             "description": "Unique device name of the meter.",
             "type": "string"
@@ -4800,6 +4809,18 @@
           "forecast": {
             "$ref": "#/components/schemas/BatteryForecast",
             "description": "Projected charge levels based on the solar and price forecast."
+          },
+          "price": {
+            "description": "Average price of the stored energy per kWh, in the configured currency. Derived from how the battery was charged.",
+            "type": "number"
+          },
+          "co2": {
+            "description": "Average CO₂ emissions of the stored energy in g/kWh. Derived from how the battery was charged.",
+            "type": "number"
+          },
+          "pvShare": {
+            "description": "Share of solar energy in the stored energy, between 0 and 1. Derived from how the battery was charged.",
+            "type": "number"
           }
         },
         "required": [
@@ -4812,6 +4833,10 @@
         "description": "Measurement data of a single meter.",
         "type": "object",
         "properties": {
+          "id": {
+            "description": "Config id of the meter. Unset for meters defined in evcc.yaml.",
+            "type": "number"
+          },
           "name": {
             "description": "Unique device name of the meter.",
             "type": "string"
@@ -5548,11 +5573,7 @@
             }
           },
           "time": {
-            "description": "Target time in HH:MM format.",
-            "type": "string"
-          },
-          "tz": {
-            "description": "Time zone of the target time, like Europe/Berlin.",
+            "description": "Target time in HH:MM format, in the time zone of the `timezone` state.",
             "type": "string"
           },
           "soc": {
@@ -5567,7 +5588,6 @@
         "required": [
           "weekdays",
           "time",
-          "tz",
           "soc",
           "active"
         ]
@@ -5792,41 +5812,17 @@
           "status"
         ]
       },
-      "OcppMirrorRule": {
-        "description": "A read-only upstream that receives a copy of a station's OCPP messages.",
-        "type": "object",
-        "properties": {
-          "upstreamUrl": {
-            "description": "URL of the upstream OCPP backend.",
-            "type": "string"
-          },
-          "upstreamStationId": {
-            "description": "Station id used towards the upstream backend.",
-            "type": "string"
-          },
-          "username": {
-            "description": "Username for upstream authentication.",
-            "type": "string"
-          },
-          "password": {
-            "description": "Password for upstream authentication. Redacted.",
-            "type": "string"
-          },
-          "insecure": {
-            "description": "Skip TLS certificate verification.",
-            "type": "boolean"
-          },
-          "caCert": {
-            "description": "CA certificate for TLS connections.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "upstreamUrl"
+      "OcppForwarderMode": {
+        "description": "What an upstream service may do with a station: receive its data, also approve and bill charging, or also send commands.",
+        "type": "string",
+        "enum": [
+          "report",
+          "authorize",
+          "control"
         ]
       },
       "OcppForwarderRule": {
-        "description": "A rule forwarding an OCPP station to an upstream backend.",
+        "description": "A service connected to an OCPP station. A station can have several, at most one beyond reporting.",
         "type": "object",
         "properties": {
           "stationId": {
@@ -5836,6 +5832,10 @@
           "upstreamUrl": {
             "description": "URL of the upstream OCPP backend.",
             "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OcppForwarderMode",
+            "description": "What the service may do. Without a mode, readOnly decides: authorize if set, otherwise control."
           },
           "password": {
             "description": "Password for upstream authentication. Redacted.",
@@ -5858,15 +5858,8 @@
             "type": "string"
           },
           "readOnly": {
-            "description": "Only forward read operations to the station.",
+            "description": "Superseded by mode. Without a mode it means authorize.",
             "type": "boolean"
-          },
-          "mirrors": {
-            "description": "Read-only upstreams receiving a copy of the station's messages.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OcppMirrorRule"
-            }
           }
         },
         "required": [
@@ -5874,8 +5867,8 @@
           "upstreamUrl"
         ]
       },
-      "OcppMirrorHour": {
-        "description": "What was written to a read-only upstream within one hour.",
+      "OcppForwarderHour": {
+        "description": "What was written to a reporting service within one hour.",
         "type": "object",
         "properties": {
           "start": {
@@ -5908,46 +5901,8 @@
           "disconnects"
         ]
       },
-      "OcppMirrorSession": {
-        "description": "Connection status of a read-only upstream.",
-        "type": "object",
-        "properties": {
-          "upstreamUrl": {
-            "description": "URL of the upstream OCPP backend.",
-            "type": "string"
-          },
-          "upstreamStationId": {
-            "description": "Station id used towards the upstream backend.",
-            "type": "string"
-          },
-          "upstreamConnected": {
-            "description": "Connection to the upstream backend is established.",
-            "type": "boolean"
-          },
-          "error": {
-            "description": "Last connection error.",
-            "type": "string"
-          },
-          "lastSent": {
-            "description": "Time of the last message written.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "history": {
-            "description": "What was written per hour, oldest first.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OcppMirrorHour"
-            }
-          }
-        },
-        "required": [
-          "upstreamUrl",
-          "upstreamConnected"
-        ]
-      },
       "OcppForwarderSession": {
-        "description": "Connection status of an OCPP forwarder rule.",
+        "description": "Connection status of one service of an OCPP station.",
         "type": "object",
         "properties": {
           "chargerId": {
@@ -5958,6 +5913,14 @@
             "description": "URL of the upstream OCPP backend.",
             "type": "string"
           },
+          "upstreamStationId": {
+            "description": "Station id used towards the upstream backend.",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OcppForwarderMode",
+            "description": "What the service may do."
+          },
           "upstreamConnected": {
             "description": "Connection to the upstream backend is established.",
             "type": "boolean"
@@ -5966,17 +5929,23 @@
             "description": "Last connection error.",
             "type": "string"
           },
-          "mirrors": {
-            "description": "Connection status of the read-only upstreams.",
+          "lastSent": {
+            "description": "Time of the last message written to a reporting service.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "history": {
+            "description": "What was written to a reporting service per hour, oldest first.",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OcppMirrorSession"
+              "$ref": "#/components/schemas/OcppForwarderHour"
             }
           }
         },
         "required": [
           "chargerId",
           "upstreamUrl",
+          "mode",
           "upstreamConnected"
         ]
       },
@@ -6089,9 +6058,14 @@
             "example": "linux/amd64"
           },
           "timezone": {
-            "description": "Server time zone abbreviation and UTC offset.",
+            "description": "Time zone as IANA name. Empty if the system time zone has no known name.",
             "type": "string",
-            "example": "CEST +02:00"
+            "example": "Europe/Berlin"
+          },
+          "timezoneConfigured": {
+            "description": "Time zone set in the site settings as IANA name, applies after a restart. Empty if the system time zone is used.",
+            "type": "string",
+            "example": "Europe/Berlin"
           },
           "battery": {
             "$ref": "#/components/schemas/Battery",
@@ -6174,12 +6148,12 @@
             "type": "number",
             "nullable": true
           },
-          "greenShareHome": {
-            "description": "Share of green energy in home consumption, between 0 and 1.",
+          "autarkyHome": {
+            "description": "Self-sufficiency of home consumption between 0 and 1, counting solar energy directly or via the home battery.",
             "type": "number"
           },
-          "greenShareLoadpoints": {
-            "description": "Share of green energy used for charging, between 0 and 1.",
+          "autarkyLoadpoints": {
+            "description": "Self-sufficiency of charging between 0 and 1, counting solar energy directly or via the home battery.",
             "type": "number"
           },
           "tariffs": {
@@ -6203,19 +6177,19 @@
             "type": "number"
           },
           "tariffPriceHome": {
-            "description": "Current energy price of home consumption per kWh, taking the green energy share into account.",
+            "description": "Current energy price of home consumption per kWh. Solar at the feed-in price, home battery at the price of its stored energy.",
             "type": "number"
           },
           "tariffPriceLoadpoints": {
-            "description": "Current energy price of charging per kWh, taking the green energy share into account.",
+            "description": "Current energy price of charging per kWh. Solar at the feed-in price, home battery at the price of its stored energy.",
             "type": "number"
           },
           "tariffCo2Home": {
-            "description": "Current CO₂ emissions of home consumption in g/kWh, taking the green energy share into account.",
+            "description": "Current CO₂ emissions of home consumption in g/kWh. Solar at zero, home battery at the CO₂ of its stored energy.",
             "type": "number"
           },
           "tariffCo2Loadpoints": {
-            "description": "Current CO₂ emissions of charging in g/kWh, taking the green energy share into account.",
+            "description": "Current CO₂ emissions of charging in g/kWh. Solar at zero, home battery at the CO₂ of its stored energy.",
             "type": "number"
           },
           "tariffTemperature": {
@@ -6480,32 +6454,6 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/Phases"
-        }
-      },
-      "weekdays": {
-        "name": "weekdays",
-        "description": "The Weekdays",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/Weekdays"
-        }
-      },
-      "hourMinuteTime": {
-        "name": "hourMinuteTime",
-        "description": "Time in `HOURS:MINUTES` format",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/HourMinuteTime"
-        }
-      },
-      "timezone": {
-        "name": "timezone",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/IANATimeZone"
         }
       },
       "logAreas": {

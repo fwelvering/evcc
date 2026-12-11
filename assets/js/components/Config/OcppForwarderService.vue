@@ -1,30 +1,34 @@
 <template>
-	<div class="border rounded p-3 mb-3" data-testid="ocppforwarder-mirror">
-		<div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-			<span :class="statusClass" data-testid="ocppforwarder-mirror-status">{{
-				statusLabel
-			}}</span>
+	<div class="border rounded p-3 mb-3" data-testid="ocppforwarder-service">
+		<div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+			<p v-if="status" class="mb-0" data-testid="ocppforwarder-status">
+				{{ $t("config.ocppforwarder.status") }}:
+				<span :class="connected ? 'text-success' : 'text-danger'">{{ statusLabel }}</span>
+			</p>
+			<span v-else />
 			<button
+				v-if="removable"
 				type="button"
 				class="btn btn-link btn-sm text-danger p-0"
 				@click="$emit('remove')"
 			>
-				{{ $t("config.ocppforwarder.mirrors.remove") }}
+				{{ $t("config.ocppforwarder.services.remove") }}
 			</button>
 		</div>
-		<div v-if="status?.error" class="alert alert-danger" role="alert">
+		<div
+			v-if="status?.error"
+			class="alert alert-danger"
+			role="alert"
+			data-testid="ocppforwarder-error"
+		>
 			{{ status.error }}
 		</div>
-		<div v-if="status" class="mb-3" data-testid="ocppforwarder-mirror-stats">
+		<div v-if="showStats" class="mb-3" data-testid="ocppforwarder-stats">
 			<p class="small mb-1">
-				{{ $t("config.ocppforwarder.mirrors.stats.lastSent") }}: {{ lastSentLabel }}
+				{{ $t("config.ocppforwarder.stats.lastSent") }}: {{ lastSentLabel }}
 			</p>
 			<p class="small text-muted mb-2">{{ summaryLabel }}</p>
-			<div
-				class="mirror-bars d-flex align-items-end gap-1"
-				role="img"
-				:aria-label="summaryLabel"
-			>
+			<div class="mirror-bars d-flex align-items-end gap-1" role="img" :aria-label="summaryLabel">
 				<div
 					v-for="bar in bars"
 					:key="bar.start"
@@ -35,24 +39,18 @@
 				/>
 			</div>
 			<details class="mt-2">
-				<summary class="small">
-					{{ $t("config.ocppforwarder.mirrors.stats.table") }}
-				</summary>
+				<summary class="small">{{ $t("config.ocppforwarder.stats.table") }}</summary>
 				<table class="table table-sm small mb-0">
 					<thead>
 						<tr>
-							<th>{{ $t("config.ocppforwarder.mirrors.stats.hour") }}</th>
+							<th>{{ $t("config.ocppforwarder.stats.hour") }}</th>
+							<th class="text-end">{{ $t("config.ocppforwarder.stats.energy") }}</th>
+							<th class="text-end">{{ $t("config.ocppforwarder.stats.messages") }}</th>
 							<th class="text-end">
-								{{ $t("config.ocppforwarder.mirrors.stats.energy") }}
+								{{ $t("config.ocppforwarder.stats.meterValues") }}
 							</th>
 							<th class="text-end">
-								{{ $t("config.ocppforwarder.mirrors.stats.messages") }}
-							</th>
-							<th class="text-end">
-								{{ $t("config.ocppforwarder.mirrors.stats.meterValues") }}
-							</th>
-							<th class="text-end">
-								{{ $t("config.ocppforwarder.mirrors.stats.disconnects") }}
+								{{ $t("config.ocppforwarder.stats.disconnects") }}
 							</th>
 						</tr>
 					</thead>
@@ -69,10 +67,31 @@
 			</details>
 		</div>
 		<FormRow
+			:id="fieldId('Mode')"
+			:label="$t('config.ocppforwarder.mode.label')"
+			:help="$t(`config.ocppforwarder.mode.help.${mode}`)"
+		>
+			<select
+				:id="fieldId('Mode')"
+				:value="mode"
+				class="form-select"
+				@change="updateText('mode', $event)"
+			>
+				<option
+					v-for="option in modeOptions"
+					:key="option.value"
+					:value="option.value"
+					:disabled="option.disabled"
+				>
+					{{ option.label }}
+				</option>
+			</select>
+		</FormRow>
+		<FormRow
 			:id="fieldId('UpstreamUrl')"
 			:label="$t('config.ocppforwarder.upstreamUrl')"
 			:help="$t('config.ocppforwarder.upstreamUrlHelp')"
-			example="wss://reporting.example.com/ocpp"
+			example="wss://billing.example.com/ocpp"
 		>
 			<input
 				:id="fieldId('UpstreamUrl')"
@@ -128,6 +147,7 @@
 				:value="modelValue.upstreamStationId"
 				type="text"
 				class="form-control"
+				:placeholder="modelValue.stationId"
 				spellcheck="false"
 				autocomplete="off"
 				@input="updateText('upstreamStationId', $event)"
@@ -135,10 +155,7 @@
 		</FormRow>
 		<PropertyCollapsible>
 			<template #advanced>
-				<FormRow
-					:id="fieldId('Insecure')"
-					:label="$t('config.ocppforwarder.labelInsecure')"
-				>
+				<FormRow :id="fieldId('Insecure')" :label="$t('config.ocppforwarder.labelInsecure')">
 					<div class="d-flex">
 						<input
 							:id="fieldId('Insecure')"
@@ -174,41 +191,60 @@ import FormRow from "./FormRow.vue";
 import PropertyCollapsible from "./PropertyCollapsible.vue";
 import PropertyCertField from "./PropertyCertField.vue";
 import formatter, { POWER_UNIT } from "@/mixins/formatter";
-import type { OcppMirrorHour, OcppMirrorRule, OcppMirrorSession } from "@/types/evcc";
+import { OCPP_FORWARDER_MODE } from "@/types/evcc";
+import type { OcppForwarderHour, OcppForwarderRule, OcppForwarderSession } from "@/types/evcc";
 
 const HOUR = 3600 * 1000;
 const HOURS_SHOWN = 24;
 
 export default defineComponent({
-	name: "OcppForwarderMirror",
+	name: "OcppForwarderService",
 	components: { FormRow, PropertyCollapsible, PropertyCertField },
 	mixins: [formatter],
 	props: {
-		modelValue: { type: Object as PropType<OcppMirrorRule>, required: true },
-		status: { type: Object as PropType<OcppMirrorSession>, default: undefined },
+		modelValue: { type: Object as PropType<OcppForwarderRule>, required: true },
+		status: { type: Object as PropType<OcppForwarderSession>, default: undefined },
 		index: { type: Number, required: true },
+		removable: { type: Boolean, default: false },
+		// another service of the station already goes beyond reporting
+		beyondReportTaken: { type: Boolean, default: false },
 	},
 	emits: ["update:modelValue", "remove"],
 	computed: {
+		mode(): OCPP_FORWARDER_MODE {
+			return this.modelValue.mode || OCPP_FORWARDER_MODE.CONTROL;
+		},
+		modeOptions(): { value: OCPP_FORWARDER_MODE; label: string; disabled: boolean }[] {
+			const modes = [
+				OCPP_FORWARDER_MODE.AUTHORIZE,
+				OCPP_FORWARDER_MODE.REPORT,
+				OCPP_FORWARDER_MODE.CONTROL,
+			];
+			return modes.map((value) => ({
+				value,
+				label: this.$t(`config.ocppforwarder.mode.${value}`),
+				disabled: this.beyondReportTaken && value !== OCPP_FORWARDER_MODE.REPORT,
+			}));
+		},
 		connected(): boolean {
 			return !!this.status?.upstreamConnected;
-		},
-		statusClass(): string {
-			return this.connected ? "text-success" : "text-muted";
 		},
 		statusLabel(): string {
 			return this.$t(
 				this.connected ? "config.ocpp.status.connected" : "config.ocpp.status.configured"
 			);
 		},
+		showStats(): boolean {
+			return this.status?.mode === OCPP_FORWARDER_MODE.REPORT;
+		},
 		lastSentLabel(): string {
 			const { lastSent } = this.status || {};
 			return lastSent
 				? this.fmtFullDateTime(new Date(lastSent))
-				: this.$t("config.ocppforwarder.mirrors.stats.never");
+				: this.$t("config.ocppforwarder.stats.never");
 		},
 		// the last hours up to now, hours without history count as zero
-		hours(): OcppMirrorHour[] {
+		hours(): OcppForwarderHour[] {
 			const known = new Map(
 				(this.status?.history || []).map((h) => [new Date(h.start).getTime(), h])
 			);
@@ -229,7 +265,7 @@ export default defineComponent({
 		summaryLabel(): string {
 			const messages = this.hours.reduce((sum, h) => sum + h.messages, 0);
 			const energyWh = this.hours.reduce((sum, h) => sum + h.energyWh, 0);
-			return this.$t("config.ocppforwarder.mirrors.stats.last24h", {
+			return this.$t("config.ocppforwarder.stats.last24h", {
 				messages,
 				energy: this.fmtWh(energyWh, POWER_UNIT.KW, false, 3),
 			});
@@ -265,15 +301,15 @@ export default defineComponent({
 	},
 	methods: {
 		fieldId(name: string): string {
-			return `ocppforwarderMirror${this.index}${name}`;
+			return `ocppforwarderService${this.index}${name}`;
 		},
-		update(field: keyof OcppMirrorRule, value: string | boolean | undefined) {
+		update(field: keyof OcppForwarderRule, value: string | boolean | undefined) {
 			this.$emit("update:modelValue", { ...this.modelValue, [field]: value });
 		},
-		updateText(field: keyof OcppMirrorRule, event: Event) {
+		updateText(field: keyof OcppForwarderRule, event: Event) {
 			this.update(field, (event.target as HTMLInputElement).value);
 		},
-		updateCheckbox(field: keyof OcppMirrorRule, event: Event) {
+		updateCheckbox(field: keyof OcppForwarderRule, event: Event) {
 			this.update(field, (event.target as HTMLInputElement).checked);
 		},
 	},

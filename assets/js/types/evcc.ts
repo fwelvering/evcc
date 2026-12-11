@@ -20,6 +20,7 @@ declare global {
       customEmail: string;
       customPhone: string;
       customTheme: THEME;
+      customExtTitle: string;
     };
   }
   interface Window {
@@ -219,10 +220,15 @@ export interface State {
    */
   system?: string;
   /**
-   * Server time zone abbreviation and UTC offset.
-   * @example "CEST +02:00"
+   * Time zone as IANA name. Empty if the system time zone has no known name.
+   * @example "Europe/Berlin"
    */
   timezone?: string;
+  /**
+   * Time zone set in the site settings as IANA name, applies after a restart. Empty if the system time zone is used.
+   * @example "Europe/Berlin"
+   */
+  timezoneConfigured?: string;
   /** Aggregated home battery state. */
   battery?: Battery;
   /** Current operation mode of the home battery. */
@@ -257,10 +263,10 @@ export interface State {
   gridExportLimit?: number;
   /** Percentile of the historic energy profiles used for demand prediction in %, e.g. 50 = median. Null uses the average. */
   profilePercentile?: number | null;
-  /** Share of green energy in home consumption, between 0 and 1. */
-  greenShareHome?: number;
-  /** Share of green energy used for charging, between 0 and 1. */
-  greenShareLoadpoints?: number;
+  /** Self-sufficiency of home consumption between 0 and 1, counting solar energy directly or via the home battery. */
+  autarkyHome?: number;
+  /** Self-sufficiency of charging between 0 and 1, counting solar energy directly or via the home battery. */
+  autarkyLoadpoints?: number;
   /** Configured tariffs. Structure depends on configuration. */
   tariffs?: GenericConfigStatus;
   /** Current grid energy price per kWh in the configured currency. */
@@ -271,13 +277,13 @@ export interface State {
   tariffCo2?: number;
   /** Current cost of solar production per kWh in the configured currency. */
   tariffSolar?: number;
-  /** Current energy price of home consumption per kWh, taking the green energy share into account. */
+  /** Current energy price of home consumption per kWh. Solar at the feed-in price, home battery at the price of its stored energy. */
   tariffPriceHome?: number;
-  /** Current energy price of charging per kWh, taking the green energy share into account. */
+  /** Current energy price of charging per kWh. Solar at the feed-in price, home battery at the price of its stored energy. */
   tariffPriceLoadpoints?: number;
-  /** Current CO₂ emissions of home consumption in g/kWh, taking the green energy share into account. */
+  /** Current CO₂ emissions of home consumption in g/kWh. Solar at zero, home battery at the CO₂ of its stored energy. */
   tariffCo2Home?: number;
-  /** Current CO₂ emissions of charging in g/kWh, taking the green energy share into account. */
+  /** Current CO₂ emissions of charging in g/kWh. Solar at zero, home battery at the CO₂ of its stored energy. */
   tariffCo2Loadpoints?: number;
   /** Current outside temperature in °C. */
   tariffTemperature?: number;
@@ -398,28 +404,14 @@ export interface OcppConfig {
   port: number;
 }
 
-/** A read-only upstream that receives a copy of a station's OCPP messages. */
-export interface OcppMirrorRule {
-  /** URL of the upstream OCPP backend. */
-  upstreamUrl: string;
-  /** Station id used towards the upstream backend. */
-  upstreamStationId?: string;
-  /** Username for upstream authentication. */
-  username?: string;
-  /** Password for upstream authentication. Redacted. */
-  password?: string;
-  /** Skip TLS certificate verification. */
-  insecure?: boolean;
-  /** CA certificate for TLS connections. */
-  caCert?: string;
-}
-
-/** A rule forwarding an OCPP station to an upstream backend. */
+/** A service connected to an OCPP station. A station can have several, at most one beyond reporting. */
 export interface OcppForwarderRule {
   /** Station id to forward. */
   stationId: string;
   /** URL of the upstream OCPP backend. */
   upstreamUrl: string;
+  /** What the service may do. Without a mode, readOnly decides: authorize if set, otherwise control. */
+  mode?: OCPP_FORWARDER_MODE;
   /** Password for upstream authentication. Redacted. */
   password?: string;
   /** Station id used towards the upstream backend. */
@@ -430,17 +422,22 @@ export interface OcppForwarderRule {
   insecure?: boolean;
   /** CA certificate for TLS connections. */
   caCert?: string;
-  /** Only forward read operations to the station. */
+  /** Superseded by mode. Without a mode it means authorize. */
   readOnly?: boolean;
-  /** Read-only upstreams receiving a copy of the station's messages. */
-  mirrors?: OcppMirrorRule[];
+}
+
+/** What an upstream service may do with a station: receive its data, also approve and bill charging, or also send commands. */
+export enum OCPP_FORWARDER_MODE {
+  REPORT = "report",
+  AUTHORIZE = "authorize",
+  CONTROL = "control",
 }
 
 /** OCPP forwarder rules and upstream connection status. */
 export interface OcppForwarder extends ConfigStatus<OcppForwarderRule[], OcppForwarderSession[]> {}
 
-/** What was written to a read-only upstream within one hour. */
-export interface OcppMirrorHour {
+/** What was written to a reporting service within one hour. */
+export interface OcppForwarderHour {
   /**
    * Start of the hour.
    * @format date-time
@@ -456,37 +453,27 @@ export interface OcppMirrorHour {
   disconnects: number;
 }
 
-/** Connection status of a read-only upstream. */
-export interface OcppMirrorSession {
-  /** URL of the upstream OCPP backend. */
-  upstreamUrl: string;
-  /** Station id used towards the upstream backend. */
-  upstreamStationId?: string;
-  /** Connection to the upstream backend is established. */
-  upstreamConnected: boolean;
-  /** Last connection error. */
-  error?: string;
-  /**
-   * Time of the last message written.
-   * @format date-time
-   */
-  lastSent?: string;
-  /** What was written per hour, oldest first. */
-  history?: OcppMirrorHour[];
-}
-
-/** Connection status of an OCPP forwarder rule. */
+/** Connection status of one service of an OCPP station. */
 export interface OcppForwarderSession {
   /** Charger id. */
   chargerId: string;
   /** URL of the upstream OCPP backend. */
   upstreamUrl: string;
+  /** Station id used towards the upstream backend. */
+  upstreamStationId?: string;
+  /** What the service may do. */
+  mode: OCPP_FORWARDER_MODE;
   /** Connection to the upstream backend is established. */
   upstreamConnected: boolean;
   /** Last connection error. */
   error?: string;
-  /** Connection status of the read-only upstreams. */
-  mirrors?: OcppMirrorSession[];
+  /**
+   * Time of the last message written to a reporting service.
+   * @format date-time
+   */
+  lastSent?: string;
+  /** What was written to a reporting service per hour, oldest first. */
+  history?: OcppForwarderHour[];
 }
 
 /** OCPP server status. */
@@ -582,6 +569,10 @@ export interface ConfigCharger extends Omit<Entity, "type"> {
   type: ConfigType;
 }
 
+export interface ConfigTempSensor extends Entity {
+  deviceProduct: string;
+}
+
 export interface ConfigMeter extends Entity {
   deviceProduct: string;
   deviceTitle?: string;
@@ -614,6 +605,7 @@ export interface ConfigLoadpoint {
   disable?: boolean;
   charger: string;
   meter: string;
+  tempSensor: string;
   vehicle: string;
   title: string;
   defaultMode: string;
@@ -1265,6 +1257,8 @@ export interface Notification {
 
 /** Measurement data of a single meter. */
 export interface Meter {
+  /** Config id of the meter. Unset for meters defined in evcc.yaml. */
+  id?: number;
   /** Unique device name of the meter. */
   name?: string;
   /** Current power in W. */
@@ -1322,6 +1316,12 @@ export interface Battery {
   devices?: BatteryMeter[];
   /** Projected charge levels based on the solar and price forecast. */
   forecast?: BatteryForecast;
+  /** Average price of the stored energy per kWh, in the configured currency. Derived from how the battery was charged. */
+  price?: number;
+  /** Average CO₂ emissions of the stored energy in g/kWh. Derived from how the battery was charged. */
+  co2?: number;
+  /** Share of solar energy in the stored energy, between 0 and 1. Derived from how the battery was charged. */
+  pvShare?: number;
 }
 
 /** Battery optimizer suggestion for a home battery. */
@@ -1378,10 +1378,8 @@ export interface BatteryMeter extends Meter {
 export interface RepeatingPlan {
   /** Weekdays the plan is active. 0 is Sunday, 6 is Saturday. */
   weekdays: number[];
-  /** Target time in HH:MM format. */
+  /** Target time in HH:MM format, in the time zone of the `timezone` state. */
   time: string;
-  /** Time zone of the target time, like Europe/Berlin. */
-  tz: string;
   /** SoC goal in %. */
   soc: number;
   /** Plan is active. */
@@ -1604,7 +1602,8 @@ export type DeviceType =
   | "tariff"
   | "hems"
   | "circuit"
-  | "curtailer";
+  | "curtailer"
+  | "tempsensor";
 export type MeterType =
   | "grid"
   | "pv"
@@ -1727,7 +1726,7 @@ export interface BatteryDetail {
 
 // Single profile summarized into the household demand time series
 export interface DemandDetail {
-  type: "home" | "heating" | "unmodelled" | "precondition"; // Origin of the profile
+  type: "home" | "heating" | "unmodelled"; // Origin of the profile
   title?: string; // Loadpoint title, unset for the base load
   values: number[]; // Energy per slot (Wh)
 }

@@ -152,7 +152,7 @@ func (ms *mirrorSession) record(frame []byte, now time.Time) {
 	mirrorsMu.Lock()
 	defer mirrorsMu.Unlock()
 
-	st := statsLocked(mirrorStatsKey(ms.chargerID, ms.rule.Key()))
+	st := statsLocked(mirrorStatsKey(ms.chargerID, ms.key()))
 	h := hourLocked(st, ms.chargerID, now)
 
 	h.Messages++
@@ -172,7 +172,7 @@ func (ms *mirrorSession) record(frame []byte, now time.Time) {
 
 // recordDisconnectLocked counts a lost connection. Caller holds mirrorsMu.
 func (ms *mirrorSession) recordDisconnectLocked(now time.Time) {
-	st := statsLocked(mirrorStatsKey(ms.chargerID, ms.rule.Key()))
+	st := statsLocked(mirrorStatsKey(ms.chargerID, ms.key()))
 	hourLocked(st, ms.chargerID, now).Disconnects++
 	mirrorStatsDirty = true
 }
@@ -218,14 +218,11 @@ func meterEnergyWh(frame []byte) (float64, bool) {
 	return 0, false
 }
 
-// mirrorListed reports whether the rule of a charger lists a mirror. Caller holds mirrorsMu.
+// mirrorListed reports whether the rules list a reporting service reaching mirrorKey for a charger.
 func mirrorListed(chargerID, mirrorKey string) bool {
-	rule, ok := resolveRule(chargerID)
-	if !ok {
-		return false
-	}
-
-	return slices.ContainsFunc(rule.Mirrors, func(m MirrorRule) bool { return m.Key() == mirrorKey })
+	return slices.ContainsFunc(resolveReports(chargerID), func(r ForwarderRule) bool {
+		return r.ConnectionKey(chargerID) == mirrorKey
+	})
 }
 
 // pruneMirrorStats drops the statistics of mirrors that no rule lists anymore, whether or
