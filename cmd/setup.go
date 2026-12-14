@@ -1010,19 +1010,16 @@ func configureOCPP(cfg *ocpp.Config, externalUrl string) {
 	ocpp.NewServer(*cfg, externalUrl)
 
 	// Load proxy forwarding rules from DB if present.
-	var stored []ocpp.LegacyForwarderRule
-	if err := settings.Json(keys.OcppForwarder, &stored); err == nil && len(stored) > 0 {
-		rules, migrated := ocpp.FlattenLegacyRules(stored)
-		if migrated {
-			if err := settings.SetJson(keys.OcppForwarder, rules); err != nil {
-				log.ERROR.Printf("ocpp: migrate forwarder rules: %v", err)
-			}
-		}
-
+	var rules []ocpp.ForwarderRule
+	if err := settings.Json(keys.OcppForwarder, &rules); err == nil && len(rules) > 0 {
 		// the forwarder relays through the central system; abort if it failed to start
 		if _, err := ocpp.Instance(); err != nil {
 			log.ERROR.Printf("ocpp: forwarder disabled: %v", err)
 			return
+		}
+		// rules stored before modes existed are decoded with a mode, keep them that way
+		if err := settings.SetJson(keys.OcppForwarder, rules); err != nil {
+			log.WARN.Printf("ocpp: failed to store forwarder rules: %v", err)
 		}
 		ocpp.ApplyForwarderRules(rules)
 	}

@@ -10,7 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,18 +53,6 @@ func mirrorStatus(chargerID string, rules []ForwarderRule) []ForwarderSessionSta
 			st.Error = msg
 		}
 
-		stats := statsLocked(mirrorStatsKey(chargerID, key))
-		if !stats.LastSent.IsZero() {
-			lastSent := stats.LastSent
-			st.LastSent = &lastSent
-		}
-
-		hours := stats.Hours
-		if len(hours) > mirrorStatusHours {
-			hours = hours[len(hours)-mirrorStatusHours:]
-		}
-		st.History = slices.Clone(hours)
-
 		out = append(out, st)
 	}
 
@@ -91,7 +81,8 @@ type mirrorSession struct {
 	connected bool          // guarded by mirrorsMu
 
 	// only used by the session's goroutine
-	retry *mirrorFrame // frame whose write failed, sent first after the next connect
+	retry   *mirrorFrame // frame whose write failed, sent first after the next connect
+	counter mirrorCounter
 }
 
 var (
@@ -307,9 +298,7 @@ func (ms *mirrorSession) setState(connected bool, err error) {
 	}
 
 	mirrorsMu.Lock()
-	if ms.connected && !connected {
-		ms.recordDisconnectLocked(time.Now())
-	}
+	lost := ms.connected && !connected
 	ms.connected = connected
 
 	if mirrorErrors[ms.chargerID] == nil {
@@ -321,6 +310,10 @@ func (ms *mirrorSession) setState(connected bool, err error) {
 		delete(mirrorErrors[ms.chargerID], ms.key())
 	}
 	mirrorsMu.Unlock()
+
+	if lost {
+		ms.countDisconnect(time.Now())
+	}
 
 	notifyUpdated()
 }
@@ -362,8 +355,6 @@ func (ms *mirrorSession) serve() bool {
 
 	forwarderLog.INFO.Printf("mirror %s → %s (report)", ms.chargerID, strings.TrimRight(ms.rule.UpstreamURL, "/")+ms.rule.upstreamPath(ms.chargerID))
 
-	defer flushMirrorStats()
-
 	// send writes a frame and tears the connection down on failure
 	send := func(frame []byte) bool {
 		if err := writeFrame(conn, frame); err != nil {
@@ -372,7 +363,7 @@ func (ms *mirrorSession) serve() bool {
 			ms.setState(false, err)
 			return false
 		}
-		ms.record(frame, time.Now())
+		ms.count(frame, time.Now())
 		return true
 	}
 
@@ -446,4 +437,102 @@ func (ms *mirrorSession) rejectCalls(conn *websocket.Conn) error {
 		}).MarshalJSON()
 		_ = writeFrame(conn, errFrame)
 	}
+}
+
+// maxEnergyStepWh: a larger step of the energy register is a reset or a gap, not delivered energy
+const maxEnergyStepWh = 100_000
+
+// mirrorCounter counts what was written to a mirror's upstream within the current hour.
+// It exists for the log line written when the hour ends, to compare with the upstream.
+type mirrorCounter struct {
+	hour        time.Time
+	messages    int
+	meterValues int
+	energyWh    float64
+	lastWh      float64
+	disconnects int
+}
+
+// roll starts the hour containing now and logs the previous one.
+func (ms *mirrorSession) roll(now time.Time) {
+	c := &ms.counter
+
+	hour := now.Truncate(time.Hour)
+	if c.hour.Equal(hour) {
+		return
+	}
+
+	if !c.hour.IsZero() {
+		forwarderLog.INFO.Printf("mirror %s: %s: %d messages (%d meter values), %.3f kWh, %d disconnects",
+			ms.chargerID, c.hour.Local().Format("02 Jan 15h"), c.messages, c.meterValues, c.energyWh/1e3, c.disconnects)
+	}
+
+	*c = mirrorCounter{hour: hour, lastWh: c.lastWh}
+}
+
+// count records a frame that was written to the mirror's upstream.
+func (ms *mirrorSession) count(frame []byte, now time.Time) {
+	ms.roll(now)
+
+	c := &ms.counter
+	c.messages++
+
+	if _, _, action, err := parseOCPPFrame(frame); err != nil || action != "MeterValues" {
+		return
+	}
+	c.meterValues++
+
+	if wh, ok := meterEnergyWh(frame); ok {
+		if step := wh - c.lastWh; c.lastWh > 0 && step >= 0 && step <= maxEnergyStepWh {
+			c.energyWh += step
+		}
+		c.lastWh = wh
+	}
+}
+
+// countDisconnect records a lost connection.
+func (ms *mirrorSession) countDisconnect(now time.Time) {
+	ms.roll(now)
+	ms.counter.disconnects++
+}
+
+// meterEnergyWh returns the active import energy register of a MeterValues frame in Wh.
+func meterEnergyWh(frame []byte) (float64, bool) {
+	var msg []json.RawMessage
+	if json.Unmarshal(frame, &msg) != nil || len(msg) < 4 {
+		return 0, false
+	}
+
+	var payload struct {
+		MeterValue []struct {
+			SampledValue []struct {
+				Value     string `json:"value"`
+				Measurand string `json:"measurand"`
+				Unit      string `json:"unit"`
+				Phase     string `json:"phase"`
+			} `json:"sampledValue"`
+		} `json:"meterValue"`
+	}
+	if json.Unmarshal(msg[3], &payload) != nil {
+		return 0, false
+	}
+
+	for _, mv := range payload.MeterValue {
+		for _, sv := range mv.SampledValue {
+			if sv.Phase != "" || (sv.Measurand != "" && sv.Measurand != "Energy.Active.Import.Register") {
+				continue
+			}
+
+			f, err := strconv.ParseFloat(sv.Value, 64)
+			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+				continue
+			}
+			if sv.Unit == "kWh" {
+				f *= 1e3
+			}
+			return f, true
+		}
+	}
+
+	return 0, false
 }

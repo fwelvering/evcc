@@ -104,8 +104,6 @@ func ApplyForwarderRules(rules []ForwarderRule) {
 
 	// first, so a service that changes its mode does not connect twice under one identity
 	reconcileMirrors()
-	pruneMirrorStats()
-	flushMirrorStats()
 
 	// connected charger: (re)dial sidecar; otherwise test-dial to surface config errors
 	for id, r := range mains {
@@ -869,10 +867,6 @@ type ForwarderSessionStatus struct {
 	Mode              ForwarderMode `json:"mode"`
 	UpstreamConnected bool          `json:"upstreamConnected"`
 	Error             string        `json:"error,omitempty"`
-
-	// what was written to a reporting service
-	LastSent *time.Time   `json:"lastSent,omitempty"`
-	History  []MirrorHour `json:"history,omitempty"`
 }
 
 // recordForwarderError stores a charger's last upstream failure; caller must notifyUpdated.
