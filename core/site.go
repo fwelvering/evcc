@@ -126,6 +126,8 @@ type Site struct {
 	optimizer optimizerState // optimizer runs, cached results and suggestions
 
 	solarScaleCached func() (float64, error) // util.Cached wrapper around querySolarScale
+
+	homeExclusion *homeExclusion // home profile day exclusion of the current day, guarded by optimizerMu
 }
 
 // siteState is the site's cached measurement state, updated once per meter cycle
@@ -1249,7 +1251,7 @@ func (site *Site) sitePower(state siteState, totalChargePower, flexiblePower flo
 		} else {
 			// if battery is above bufferSoc allow using it for charging
 			batteryBuffered = bufferSoc > 0 && state.battery.Soc > bufferSoc
-			batteryStart = bufferStartSoc > 0 && state.battery.Soc >= bufferStartSoc
+			batteryStart = batteryBuffered && bufferStartSoc > 0 && state.battery.Soc >= bufferStartSoc
 		}
 	}
 
