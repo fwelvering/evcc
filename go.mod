@@ -34,7 +34,7 @@ require (
 	github.com/evcc-io/optimizer v0.0.0-20261220093115-dc6607d7980d
 	github.com/evcc-io/rct v0.3.0
 	github.com/fatih/structs v1.1.0
-	github.com/fwelvering/stellantis-ssdp v0.1.0
+	github.com/fwelvering/stellantis-ssdp v0.1.1-0.20261223173001-91168295e562
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/go-http-utils/etag v0.0.0-20161124023236-513ea8f21eb1
 	github.com/go-playground/validator/v10 v10.30.6
